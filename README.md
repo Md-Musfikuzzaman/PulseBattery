@@ -4,7 +4,7 @@
 [![Downloads](https://img.shields.io/github/downloads/Md-Musfikuzzaman/PulseBattery/total?label=Downloads)](https://github.com/Md-Musfikuzzaman/PulseBattery/releases)
 
 **All-in-One Android Battery Health, Cycle Count, Charger Safety Inspector, Smart Battery Optimizer & Floating FPS Analyzer**  
-*Developed by Nahin-Zaman (Md. Musfikuzzaman) • Built via AI-Assisted Development (Vibe Coding)*
+*Developed by Md. Musfikuzzaman Nahin • Built via AI-Assisted Development (Vibe Coding)*
 
 ---
 
