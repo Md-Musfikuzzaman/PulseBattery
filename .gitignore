@@ -1,0 +1,19 @@
+# Gradle & build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+
+# Local environment & private build scripts
+local.properties
+build-apk.cmd
+
+# IDE & OS files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Ignore all APK binaries (APKs are distributed via GitHub Releases)
+*.apk
