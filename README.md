@@ -21,7 +21,7 @@ APK builds are published under **[GitHub Releases](https://github.com/Md-Musfiku
 ## Key Features
 
 ### 1. Multi-Tier Battery Health (%), Cycle Count & Provenance
-- Reads battery health (`%`), cycle count, manufacture date, and activation date across standard and OEM-restricted Android devices (tested on **Samsung Galaxy S25 Ultra**, **Galaxy S23 FE**, and **OnePlus 13**).
+- Reads battery health (`%`), cycle count, manufacture date, and activation date across standard and OEM-restricted Android devices (tested on **Samsung Galaxy S25 Ultra**, **Samsung Galaxy S23 FE**, **OnePlus 13**, **Motorola Edge 50 Pro**, and **Realme Narzo 50**).
 - Combines Android battery APIs, `sysfs` / fuel-gauge nodes, SysDump parsing, and an optional *"Want 100% accurate results?"* elevation drawer supporting **Shizuku IPC (AIDL)**, **Root access**, and **HiddenApiBypass** for locked OEM BMS registers.
 
 ### 2. Live Charging Wattage & OEM-Aware Charger Verification
