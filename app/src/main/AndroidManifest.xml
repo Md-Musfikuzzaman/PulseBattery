@@ -20,6 +20,9 @@
     <!-- Floating Movable Game FPS Overlay (requested only when user enables FPS overlay) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- On-demand only: used exclusively when user taps Check Device Live API / In-App Warranty Portal -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Smart Battery Optimizer & Game FPS App Selector -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"

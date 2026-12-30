@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nahinzaman.pulsebattery.data.ThemeMode
+import com.nahinzaman.pulsebattery.data.formatBatteryHealthPercent
 import com.nahinzaman.pulsebattery.fps.GameplayAnalysisReport
 import java.util.Locale
 import kotlin.math.PI
@@ -209,11 +211,10 @@ fun DualArcHealthGauge(
         else -> palette.accentCoral
     }
 
-    val formattedHealthPct = if (healthPercent >= 99.95f || (healthPercent % 1f == 0f)) {
-        "${healthPercent.toInt()}%"
-    } else {
-        String.format(Locale.US, "%.1f%%", healthPercent)
-    }
+    val formattedHealthPct = formatBatteryHealthPercent(healthPercent)
+    val healthIntPart = formattedHealthPct.substringBefore('.')
+    val healthDecPart = "." + formattedHealthPct.substringAfter('.')
+    val isThreeDigits = healthIntPart.length >= 3
 
     Box(
         modifier = modifier.size(222.dp),
@@ -305,11 +306,32 @@ fun DualArcHealthGauge(
                 letterSpacing = 1.1.sp
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = formattedHealthPct,
-                style = MaterialTheme.typography.displayLarge,
-                color = palette.textPrimary
-            )
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = healthIntPart,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = if (isThreeDigits) 35.sp else 39.sp,
+                        lineHeight = 42.sp,
+                        letterSpacing = (-1.0).sp
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = healthDecPart,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = if (isThreeDigits) 20.sp else 22.sp,
+                        lineHeight = 26.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = (-0.4).sp
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    color = palette.textPrimary.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(bottom = 3.dp)
+                )
+            }
             Spacer(modifier = Modifier.height(4.dp))
             Surface(
                 shape = CircleShape,
@@ -321,6 +343,122 @@ fun DualArcHealthGauge(
                     color = healthAccent,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun HealthCalibrationProgressBar(
+    progressPercent: Int,
+    label: String,
+    isScanning: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalPulsePalette.current
+    val clampedPct = progressPercent.coerceIn(0, 100)
+    val isComplete = clampedPct >= 100 && !isScanning
+
+    val animatedFraction by animateFloatAsState(
+        targetValue = if (isScanning) clampedPct.coerceAtLeast(35) / 100f else clampedPct / 100f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 140f
+        ),
+        label = "calProgress"
+    )
+
+    val shimmerShift = if (!isComplete) {
+        val transition = rememberInfiniteTransition(label = "calShimmer")
+        transition.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "shimmerOffset"
+        ).value
+    } else 0f
+
+    val accent = if (isComplete) palette.accentEmerald else palette.accentCyan
+    val statusBadgeText = if (isScanning) "Syncing..." else "$clampedPct%"
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.surfaceElevated)
+            .border(1.dp, accent.copy(alpha = if (isComplete) 0.28f else 0.22f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = if (isComplete) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (isComplete) palette.textPrimary else palette.textSecondary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = statusBadgeText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = accent
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(palette.borderSubtle.copy(alpha = 0.75f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animatedFraction.coerceIn(0.04f, 1f))
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = if (isComplete) {
+                                listOf(palette.accentCyan, palette.accentEmerald)
+                            } else {
+                                listOf(palette.accentCyan.copy(alpha = 0.85f), palette.accentEmerald.copy(alpha = 0.90f))
+                            }
+                        )
+                    )
+            ) {
+                if (!isComplete) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val centerX = size.width * shimmerShift
+                        val bandW = (size.width * 0.42f).coerceAtLeast(18f)
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.45f),
+                                    Color.Transparent
+                                ),
+                                startX = centerX - bandW / 2f,
+                                endX = centerX + bandW / 2f
+                            )
+                        )
+                    }
+                }
             }
         }
     }
@@ -673,7 +811,8 @@ enum class PulseNavTab(val title: String, val icon: ImageVector) {
     HEALTH("Health", Icons.Rounded.HealthAndSafety),
     CHARGING("Charging", Icons.Rounded.Bolt),
     OPTIMIZE("Optimize", Icons.Rounded.BatterySaver),
-    FPS("FPS", Icons.Rounded.SportsEsports)
+    FPS("FPS", Icons.Rounded.SportsEsports),
+    CHECK("Check", Icons.Rounded.VerifiedUser)
 }
 
 /**
@@ -854,15 +993,17 @@ fun LiquidGlassBottomBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.title,
                                 tint = iconAccent,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.title,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
+                                maxLines = 1,
+                                softWrap = false,
                                 color = itemTint
                             )
                         }

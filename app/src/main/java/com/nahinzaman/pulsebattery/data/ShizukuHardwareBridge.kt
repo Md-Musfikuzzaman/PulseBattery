@@ -400,7 +400,14 @@ object ShizukuHardwareBridge {
             }
 
             // Read ONLY exact AOSP property IDs (7, 8, 9, 10)
-            val soh = readProp(PROP_STATE_OF_HEALTH)?.takeIf { it in 1L..110L }?.toFloat()?.coerceAtMost(100f)
+            val soh = readProp(PROP_STATE_OF_HEALTH)?.let { raw ->
+                when {
+                    raw in 1L..110L -> roundHealthPercent(raw.toDouble())
+                    raw in 150L..1100L -> roundHealthPercent(raw / 10.0)
+                    raw in 1500L..11000L -> roundHealthPercent(raw / 100.0)
+                    else -> null
+                }
+            }
             val mfgDate = readProp(PROP_MANUFACTURING_DATE)?.takeIf { it in 1_500_000_000L..2_200_000_000L }
             val firstUse = readProp(PROP_FIRST_USAGE_DATE)?.takeIf { it in 1_500_000_000L..2_200_000_000L }
             val policy = readProp(PROP_CHARGING_POLICY)?.takeIf { it in 0L..10L }?.toInt()

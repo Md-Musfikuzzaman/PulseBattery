@@ -11,8 +11,8 @@ android {
         applicationId = "com.nahinzaman.pulsebattery"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "5.3.0"
+        versionCode = 24
+        versionName = "5.8.0"
 
         vectorDrawables {
             useSupportLibrary = true

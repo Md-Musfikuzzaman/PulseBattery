@@ -69,6 +69,7 @@ import com.nahinzaman.pulsebattery.data.CellConfigMode
 import com.nahinzaman.pulsebattery.data.CurrentUnitMode
 import com.nahinzaman.pulsebattery.data.RootAccessStatus
 import com.nahinzaman.pulsebattery.data.ShizukuStatus
+import com.nahinzaman.pulsebattery.data.formatBatteryHealthPercent
 import com.nahinzaman.pulsebattery.fps.AnalysisDisplayFormat
 import com.nahinzaman.pulsebattery.optimizer.ManagedAppItem
 import java.util.Locale
@@ -201,15 +202,17 @@ fun UnlockRestrictedBmsSheet(
                             )
                         }
                         Text(
-                            text = String.format(
-                                Locale.US,
-                                "Health: %.1f%% • %s",
-                                snapshot.healthPercent,
-                                cycleDisplay
-                            ),
+                            text = "Health: ${formatBatteryHealthPercent(snapshot.healthPercent)} • $cycleDisplay",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                             color = palette.textPrimary
                         )
+                        if (snapshot.rawBmsHealthEvidence.isNotBlank()) {
+                            Text(
+                                text = snapshot.rawBmsHealthEvidence,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp),
+                                color = palette.textMuted
+                            )
+                        }
                         if (snapshot.bmsDiagnosticSummary.isNotBlank()) {
                             Text(
                                 text = snapshot.bmsDiagnosticSummary,

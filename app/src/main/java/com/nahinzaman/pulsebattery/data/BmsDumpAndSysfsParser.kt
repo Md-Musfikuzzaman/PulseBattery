@@ -26,8 +26,8 @@ object BmsDumpAndSysfsParser {
         """(?:android\.os\.extra\.CYCLE_COUNT|cycle_count)[\s:=]+0(?:\.0+)?\b""",
         RegexOption.IGNORE_CASE
     )
-    private val chargeFullRegex = Regex("""(?:charge_full|fg_fullcapnom|battery_fcc|FullChargeCapacity|POWER_SUPPLY_CHARGE_FULL)\b[\s:=\[\]]+(\d{4,9})""", RegexOption.IGNORE_CASE)
-    private val chargeDesignRegex = Regex("""(?:charge_full_design|design_capacity|DesignCapacity|POWER_SUPPLY_CHARGE_FULL_DESIGN)[\s:=\[\]]+(\d{4,9})""", RegexOption.IGNORE_CASE)
+    private val chargeFullRegex = Regex("""(?:charge_full|fg_fullcapnom|fg_fullcaprep|fg_fullcap|batt_full_capacity|battery_fcc|FullChargeCapacity|POWER_SUPPLY_CHARGE_FULL)\b[\s:=\[\]]+(\d{4,9})""", RegexOption.IGNORE_CASE)
+    private val chargeDesignRegex = Regex("""(?:charge_full_design|fg_design_cap|design_capacity|DesignCapacity|POWER_SUPPLY_CHARGE_FULL_DESIGN)[\s:=\[\]]+(\d{4,9})""", RegexOption.IGNORE_CASE)
 
     private val mfgDateRegex = Regex(
         """(?:ManufactureDate|batt_manufacture_date|battery_mfg_date|manufacturing_date|oplus\.manufacture_date|pcb_date|mfg_date|ril\.rfcal_date|ro\.ril\.rfcal_date|persist\.ril\.rfcal_date|mSavedBatteryManufactureDate)[\s:=\[\]]+([0-9./-]{8,19})""",
@@ -50,19 +50,27 @@ object BmsDumpAndSysfsParser {
         "samsung_fg_asoc" to "/sys/class/power_supply/battery/fg_asoc",
         "samsung_cycle" to "/sys/class/power_supply/battery/battery_cycle",
         "samsung_fullcap" to "/sys/class/power_supply/battery/fg_fullcapnom",
+        "samsung_fullcap_rep" to "/sys/class/power_supply/battery/fg_fullcaprep",
+        "samsung_fullcap_alt" to "/sys/class/power_supply/battery/batt_full_capacity",
+        "samsung_fg_design" to "/sys/class/power_supply/battery/fg_design_cap",
         "sec_batt_cycle" to "/sys/class/sec/battery/battery_cycle",
         "sec_batt_asoc" to "/sys/class/sec/battery/fg_asoc",
         "sec_batt_bsoh" to "/sys/class/sec/battery/bsoh",
+        "sec_batt_fullcap" to "/sys/class/sec/battery/fg_fullcapnom",
+        "sec_batt_fullcap_rep" to "/sys/class/sec/battery/fg_fullcaprep",
 
         // Standard Linux Power Supply / Pixel / Qualcomm / Custom ROMs
         "batt_soh" to "/sys/class/power_supply/battery/state_of_health",
         "batt_soh_short" to "/sys/class/power_supply/battery/soh",
+        "batt_soh_oem" to "/sys/class/power_supply/battery/battery_soh",
+        "batt_soh_alt" to "/sys/class/power_supply/battery/batt_soh",
         "batt_cycle" to "/sys/class/power_supply/battery/cycle_count",
         "batt_charge_full" to "/sys/class/power_supply/battery/charge_full",
         "batt_charge_design" to "/sys/class/power_supply/battery/charge_full_design",
 
-        // Qualcomm BMS / Xiaomi HyperOS / Maxim Fuel Gauge chips (max77705 / max77779)
+        // Qualcomm BMS / Xiaomi HyperOS / Maxim Fuel Gauge chips (max77705 / max77775 / max77779)
         "bms_soh" to "/sys/class/power_supply/bms/soh",
+        "bms_soh_long" to "/sys/class/power_supply/bms/state_of_health",
         "bms_cycle" to "/sys/class/power_supply/bms/cycle_count",
         "bms_charge_full" to "/sys/class/power_supply/bms/charge_full",
         "bms_charge_design" to "/sys/class/power_supply/bms/charge_full_design",
@@ -70,6 +78,10 @@ object BmsDumpAndSysfsParser {
         "maxfg_cycle" to "/sys/class/power_supply/maxfg/cycle_count",
         "max77705_full" to "/sys/class/power_supply/max77705-fuelgauge/charge_full",
         "max77705_design" to "/sys/class/power_supply/max77705-fuelgauge/charge_full_design",
+        "max77775_full" to "/sys/class/power_supply/max77775-fuelgauge/charge_full",
+        "max77775_design" to "/sys/class/power_supply/max77775-fuelgauge/charge_full_design",
+        "max77779_full" to "/sys/class/power_supply/max77779fg/charge_full",
+        "max77779_design" to "/sys/class/power_supply/max77779fg/charge_full_design",
         "max77779_cycle" to "/sys/class/power_supply/max77779fg/cycle_count",
 
         // OnePlus / OPPO / Realme (Oplus BMS)
@@ -178,58 +190,128 @@ object BmsDumpAndSysfsParser {
         if (map.isEmpty()) return ParsedBmsMetrics()
 
         fun validHealth(raw: String?): Float? {
-            val v = raw?.trim()?.toFloatOrNull() ?: return null
+            val v = raw?.trim()?.toDoubleOrNull() ?: return null
             val normalized = when {
-                v in 15f..110f -> v
-                v in 150f..1100f -> v / 10f
-                v in 1500f..11000f -> v / 100f
+                v in 15.0..110.0 -> v
+                v in 150.0..1100.0 -> v / 10.0
+                v in 1500.0..11000.0 -> v / 100.0
                 else -> return null
             }
-            return normalized.coerceIn(1f, 100f)
+            return roundHealthPercent(normalized)
         }
 
-        fun normalizeCapacityMah(raw: String?): Int? {
+        fun normalizeCapacityMahFloat(raw: String?): Float? {
             val v = raw?.trim()?.toLongOrNull() ?: return null
             return when {
-                v in 1_000_000L..40_000_000L -> (v / 1000L).toInt()
-                v in 1000L..35_000L -> v.toInt()
+                v in 1_000_000L..40_000_000L -> v / 1000f
+                v in 1000L..35_000L -> v.toFloat()
                 else -> null
             }
         }
 
-        val fullMah = normalizeCapacityMah(map["batt_charge_full"])
-            ?: normalizeCapacityMah(map["bms_charge_full"])
-            ?: normalizeCapacityMah(map["oplus_fcc"])
-            ?: normalizeCapacityMah(map["max77705_full"])
-            ?: normalizeCapacityMah(map["samsung_fullcap"])
+        // Prefer matched hardware (charge_full, charge_full_design) pairs from the same chip
+        val matchedPairs = listOf(
+            "batt_charge_full" to "batt_charge_design",
+            "bms_charge_full" to "bms_charge_design",
+            "oplus_fcc" to "oplus_design",
+            "max77705_full" to "max77705_design",
+            "max77775_full" to "max77775_design",
+            "max77779_full" to "max77779_design",
+            "samsung_fullcap" to "samsung_fg_design"
+        )
+        val matchedHwPair: Pair<Float, Float>? = matchedPairs.firstNotNullOfOrNull { (fKey, dKey) ->
+            val fVal = normalizeCapacityMahFloat(map[fKey])
+            val dVal = normalizeCapacityMahFloat(map[dKey])
+            if (fVal != null && dVal != null && dVal > 1000f) fVal to dVal else null
+        }
 
-        val designMah = normalizeCapacityMah(map["batt_charge_design"])
-            ?: normalizeCapacityMah(map["bms_charge_design"])
-            ?: normalizeCapacityMah(map["oplus_design"])
-            ?: normalizeCapacityMah(map["max77705_design"])
-            ?: defaultRatedMah.takeIf { it > 1000 }
+        val fullMahFloat = matchedHwPair?.first
+            ?: normalizeCapacityMahFloat(map["batt_charge_full"])
+            ?: normalizeCapacityMahFloat(map["bms_charge_full"])
+            ?: normalizeCapacityMahFloat(map["oplus_fcc"])
+            ?: normalizeCapacityMahFloat(map["max77705_full"])
+            ?: normalizeCapacityMahFloat(map["max77775_full"])
+            ?: normalizeCapacityMahFloat(map["max77779_full"])
+            ?: normalizeCapacityMahFloat(map["samsung_fullcap_rep"])
+            ?: normalizeCapacityMahFloat(map["samsung_fullcap"])
+            ?: normalizeCapacityMahFloat(map["samsung_fullcap_alt"])
+            ?: normalizeCapacityMahFloat(map["sec_batt_fullcap_rep"])
+            ?: normalizeCapacityMahFloat(map["sec_batt_fullcap"])
+
+        val hwDesignMahFloat = matchedHwPair?.second
+            ?: normalizeCapacityMahFloat(map["batt_charge_design"])
+            ?: normalizeCapacityMahFloat(map["bms_charge_design"])
+            ?: normalizeCapacityMahFloat(map["oplus_design"])
+            ?: normalizeCapacityMahFloat(map["max77705_design"])
+            ?: normalizeCapacityMahFloat(map["max77775_design"])
+            ?: normalizeCapacityMahFloat(map["max77779_design"])
+            ?: normalizeCapacityMahFloat(map["samsung_fg_design"])
+
+        val isHwDesign = hwDesignMahFloat != null && hwDesignMahFloat > 1000f
+        val designMahFloat = hwDesignMahFloat ?: defaultRatedMah.takeIf { it > 1000 }?.toFloat()
+        val fullMah = fullMahFloat?.toInt()
+        val designMah = designMahFloat?.toInt()
+
+        val hwFccPct: Float? = if (fullMahFloat != null && designMahFloat != null && designMahFloat > 1000f) {
+            val ratio = (fullMahFloat.toDouble() / designMahFloat.toDouble()) * 100.0
+            if (ratio in 20.0..112.0) roundHealthPercent(ratio) else null
+        } else null
 
         var detail = ""
-        val health = validHealth(map["samsung_efs_bsoh"])?.also { detail = "Samsung EFS BSOH" }
+        val bsohHealth = validHealth(map["samsung_efs_bsoh"])?.also { detail = "Samsung EFS BSOH" }
             ?: validHealth(map["samsung_bsoh"])?.also { detail = "Samsung BMS BSOH" }
             ?: validHealth(map["sec_batt_bsoh"])?.also { detail = "Samsung SEC BSOH" }
-            ?: validHealth(map["samsung_efs_asoc"])?.also { detail = "Samsung EFS ASOC" }
-            ?: validHealth(map["oplus_soh"])?.also { detail = "Oplus BMS SOH" }
-            ?: validHealth(map["samsung_fg_asoc"])?.also { detail = "Samsung Fuel Gauge ASOC" }
-            ?: validHealth(map["sec_batt_asoc"])?.also { detail = "Samsung SEC ASOC" }
-            ?: validHealth(map["batt_soh"])?.also { detail = "Kernel Fuel Gauge SOH" }
-            ?: validHealth(map["batt_soh_short"])?.also { detail = "Kernel SOH" }
-            ?: validHealth(map["bms_soh"])?.also { detail = "Qualcomm BMS SOH" }
-            ?: validHealth(map["maxfg_soh"])?.also { detail = "Maxim Fuel Gauge SOH" }
-            ?: run {
-                if (fullMah != null && designMah != null && designMah > 1000) {
-                    val ratio = (fullMah.toFloat() / designMah.toFloat()) * 100f
-                    if (ratio in 20f..112f) {
-                        detail = "Fuel Gauge FCC ($fullMah / $designMah mAh)"
-                        ratio.coerceAtMost(100f)
-                    } else null
-                } else null
+        val asocHealth = validHealth(map["samsung_efs_asoc"])?.let { it to "Samsung EFS ASOC" }
+            ?: validHealth(map["samsung_fg_asoc"])?.let { it to "Samsung Fuel Gauge ASOC" }
+            ?: validHealth(map["sec_batt_asoc"])?.let { it to "Samsung SEC ASOC" }
+        val otherSohHealth = validHealth(map["oplus_soh"])?.also { if (bsohHealth == null) detail = "Oplus BMS SOH" }
+            ?: validHealth(map["batt_soh"])?.also { if (bsohHealth == null) detail = "Kernel Fuel Gauge SOH" }
+            ?: validHealth(map["batt_soh_short"])?.also { if (bsohHealth == null) detail = "Kernel SOH" }
+            ?: validHealth(map["batt_soh_oem"])?.also { if (bsohHealth == null) detail = "OEM Battery SOH" }
+            ?: validHealth(map["batt_soh_alt"])?.also { if (bsohHealth == null) detail = "Battery SOH" }
+            ?: validHealth(map["bms_soh"])?.also { if (bsohHealth == null) detail = "Qualcomm BMS SOH" }
+            ?: validHealth(map["bms_soh_long"])?.also { if (bsohHealth == null) detail = "Qualcomm BMS SOH" }
+            ?: validHealth(map["maxfg_soh"])?.also { if (bsohHealth == null) detail = "Maxim Fuel Gauge SOH" }
+
+        val rawPrimaryHealth: Float? = when {
+            bsohHealth != null && asocHealth != null && bsohHealth >= 99.95f && asocHealth.first in 50f..99.94f -> {
+                detail = asocHealth.second
+                asocHealth.first
             }
+            bsohHealth != null -> bsohHealth
+            otherSohHealth != null -> otherSohHealth
+            asocHealth != null -> {
+                detail = asocHealth.second
+                asocHealth.first
+            }
+            hwFccPct != null -> {
+                detail = "Fuel Gauge FCC (${String.format(Locale.US, "%.1f", fullMahFloat)} / ${designMah ?: defaultRatedMah} mAh)"
+                hwFccPct
+            }
+            else -> null
+        }
+
+        // Asymmetric window [soh - 0.50, soh + 1.00) handles both rounding and Samsung floor() truncation
+        val fccInBand = rawPrimaryHealth != null && hwFccPct != null &&
+            hwFccPct >= (rawPrimaryHealth - 0.50f) &&
+            hwFccPct < (rawPrimaryHealth + 1.00f) &&
+            (hwFccPct < 99.99f || rawPrimaryHealth >= 99.95f)
+
+        val health: Float? = if (
+            rawPrimaryHealth != null &&
+            hwFccPct != null &&
+            isHwDesign &&
+            abs(rawPrimaryHealth - kotlin.math.round(rawPrimaryHealth)) < 0.005f &&
+            fccInBand &&
+            !detail.startsWith("Fuel Gauge FCC")
+        ) {
+            detail = "$detail + FCC (${String.format(Locale.US, "%.1f", fullMahFloat)} / ${designMah ?: defaultRatedMah} mAh)"
+            hwFccPct
+        } else {
+            rawPrimaryHealth
+        }
+
+        val hasExplicitDec = health != null && abs(health - kotlin.math.round(health)) >= 0.005f
 
         val efsDischarge = map["samsung_efs_discharge"]?.trim()?.toLongOrNull()
             ?.takeIf { isValidSamsungUsageRaw(it) }
@@ -280,9 +362,13 @@ object BmsDumpAndSysfsParser {
 
         return ParsedBmsMetrics(
             healthPercent = health,
+            hasExplicitDecimalHealth = hasExplicitDec,
             cycleCount = cycles,
             fullChargeMah = fullMah,
+            fullChargeMahFloat = fullMahFloat,
             designCapacityMah = designMah,
+            designCapacityMahFloat = designMahFloat,
+            isDesignCapacityHardware = isHwDesign,
             manufacturingDateEpochSec = mfgSec,
             firstUsageDateEpochSec = firstUseSec,
             manufacturingDateSource = resolvedMfgSource,
@@ -316,24 +402,39 @@ object BmsDumpAndSysfsParser {
                 continue
             }
 
-            bsohRegex.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let { raw ->
+            bsohRegex.find(line)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { raw ->
                 val norm = when {
-                    raw in 15f..110f -> raw.coerceAtMost(100f)
-                    raw in 150f..1100f -> (raw / 10f).coerceAtMost(100f)
-                    raw in 1500f..11000f -> (raw / 100f).coerceAtMost(100f)
+                    raw in 15.0..110.0 -> roundHealthPercent(raw)
+                    raw in 150.0..1100.0 -> roundHealthPercent(raw / 10.0)
+                    raw in 1500.0..11000.0 -> roundHealthPercent(raw / 100.0)
                     else -> null
                 }
-                if (norm != null && (bsoh == null || (bsoh == 100f && norm < 100f))) {
-                    bsoh = norm
+                if (norm != null) {
+                    val cur = bsoh
+                    val curIsCoarse = cur != null && abs(cur - kotlin.math.round(cur)) < 0.005f
+                    val newIsDecimal = abs(norm - kotlin.math.round(norm)) >= 0.005f
+                    val shouldReplace = cur == null ||
+                        (cur >= 99.95f && norm < 99.95f) ||
+                        (curIsCoarse && newIsDecimal && norm >= cur - 0.50f && norm < cur + 1.00f)
+                    if (shouldReplace) bsoh = norm
                 }
             }
 
-            asocRegex.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let { raw ->
-                if (raw in 15f..110f) {
-                    val clamped = raw.coerceAtMost(100f)
-                    if (asoc == null || (asoc == 100f && clamped < 100f)) {
-                        asoc = clamped
-                    }
+            asocRegex.find(line)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { raw ->
+                val norm = when {
+                    raw in 15.0..110.0 -> roundHealthPercent(raw)
+                    raw in 150.0..1100.0 -> roundHealthPercent(raw / 10.0)
+                    raw in 1500.0..11000.0 -> roundHealthPercent(raw / 100.0)
+                    else -> null
+                }
+                if (norm != null) {
+                    val cur = asoc
+                    val curIsCoarse = cur != null && abs(cur - kotlin.math.round(cur)) < 0.005f
+                    val newIsDecimal = abs(norm - kotlin.math.round(norm)) >= 0.005f
+                    val shouldReplace = cur == null ||
+                        (cur >= 99.95f && norm < 99.95f) ||
+                        (curIsCoarse && newIsDecimal && norm >= cur - 0.50f && norm < cur + 1.00f)
+                    if (shouldReplace) asoc = norm
                 }
             }
 
@@ -359,7 +460,7 @@ object BmsDumpAndSysfsParser {
         }
 
         val finalHealth = when {
-            bsoh != null && asoc != null -> if (bsoh == 100f && asoc!! in 50f..99.4f) asoc else bsoh
+            bsoh != null && asoc != null -> if (bsoh!! >= 99.95f && asoc!! in 50f..99.94f) asoc else bsoh
             bsoh != null -> bsoh
             else -> asoc
         }
@@ -367,6 +468,7 @@ object BmsDumpAndSysfsParser {
 
         return ParsedBmsMetrics(
             healthPercent = finalHealth,
+            hasExplicitDecimalHealth = finalHealth != null && abs(finalHealth - kotlin.math.round(finalHealth)) >= 0.005f,
             cycleCount = finalCycles,
             designCapacityMah = defaultRatedMah.takeIf { it > 1000 },
             manufacturingDateEpochSec = mfgSec,
@@ -383,8 +485,8 @@ object BmsDumpAndSysfsParser {
         var genericSoh: Float? = null
         var bestSamsungUsageRaw: Long? = null
         var bestGenericCycles: Float? = null
-        var fullMah: Int? = null
-        var designMah: Int? = null
+        var fullMahFloat: Float? = null
+        var designMahFloat: Float? = null
         var usbHint: String? = null
         var mfgSec: Long? = null
         var firstUseSec: Long? = null
@@ -394,11 +496,17 @@ object BmsDumpAndSysfsParser {
                 !line.contains("Battery", ignoreCase = true) &&
                 !line.contains("bsoh", ignoreCase = true) &&
                 !line.contains("asoc", ignoreCase = true) &&
+                !line.contains("soh", ignoreCase = true) &&
                 !line.contains("cycle", ignoreCase = true) &&
                 !line.contains("usage", ignoreCase = true) &&
                 !line.contains("charge_full", ignoreCase = true) &&
+                !line.contains("fullcap", ignoreCase = true) &&
+                !line.contains("FullChargeCapacity", ignoreCase = true) &&
+                !line.contains("DesignCapacity", ignoreCase = true) &&
+                !line.contains("design_cap", ignoreCase = true) &&
+                !line.contains("battery_fcc", ignoreCase = true) &&
+                !line.contains("full_capacity", ignoreCase = true) &&
                 !line.contains("state_of_health", ignoreCase = true) &&
-                !line.contains("battery_soh", ignoreCase = true) &&
                 !line.contains("POWER_SUPPLY_", ignoreCase = true) &&
                 !line.contains("batt_discharge_level", ignoreCase = true) &&
                 !line.contains("rfcal_date", ignoreCase = true) &&
@@ -413,24 +521,39 @@ object BmsDumpAndSysfsParser {
                 usbHint = line.substringAfter('=', "").trim().takeIf { it.isNotEmpty() }
             }
 
-            bsohRegex.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let { raw ->
+            bsohRegex.find(line)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { raw ->
                 val norm = when {
-                    raw in 15f..110f -> raw.coerceAtMost(100f)
-                    raw in 150f..1100f -> (raw / 10f).coerceAtMost(100f)
-                    raw in 1500f..11000f -> (raw / 100f).coerceAtMost(100f)
+                    raw in 15.0..110.0 -> roundHealthPercent(raw)
+                    raw in 150.0..1100.0 -> roundHealthPercent(raw / 10.0)
+                    raw in 1500.0..11000.0 -> roundHealthPercent(raw / 100.0)
                     else -> null
                 }
-                if (norm != null && (bsoh == null || (bsoh == 100f && norm < 100f))) {
-                    bsoh = norm
+                if (norm != null) {
+                    val cur = bsoh
+                    val curIsCoarse = cur != null && abs(cur - kotlin.math.round(cur)) < 0.005f
+                    val newIsDecimal = abs(norm - kotlin.math.round(norm)) >= 0.005f
+                    val shouldReplace = cur == null ||
+                        (cur >= 99.95f && norm < 99.95f) ||
+                        (curIsCoarse && newIsDecimal && norm >= cur - 0.50f && norm < cur + 1.00f)
+                    if (shouldReplace) bsoh = norm
                 }
             }
 
-            asocRegex.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let { raw ->
-                if (raw in 15f..110f) {
-                    val clamped = raw.coerceAtMost(100f)
-                    if (asoc == null || (asoc == 100f && clamped < 100f)) {
-                        asoc = clamped
-                    }
+            asocRegex.find(line)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { raw ->
+                val norm = when {
+                    raw in 15.0..110.0 -> roundHealthPercent(raw)
+                    raw in 150.0..1100.0 -> roundHealthPercent(raw / 10.0)
+                    raw in 1500.0..11000.0 -> roundHealthPercent(raw / 100.0)
+                    else -> null
+                }
+                if (norm != null) {
+                    val cur = asoc
+                    val curIsCoarse = cur != null && abs(cur - kotlin.math.round(cur)) < 0.005f
+                    val newIsDecimal = abs(norm - kotlin.math.round(norm)) >= 0.005f
+                    val shouldReplace = cur == null ||
+                        (cur >= 99.95f && norm < 99.95f) ||
+                        (curIsCoarse && newIsDecimal && norm >= cur - 0.50f && norm < cur + 1.00f)
+                    if (shouldReplace) asoc = norm
                 }
             }
 
@@ -443,8 +566,14 @@ object BmsDumpAndSysfsParser {
             }
 
             if (genericSoh == null) {
-                genericSohRegex.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let { raw ->
-                    if (raw in 15f..105f) genericSoh = raw.coerceAtMost(100f)
+                genericSohRegex.find(line)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { raw ->
+                    val norm = when {
+                        raw in 15.0..105.0 -> roundHealthPercent(raw)
+                        raw in 150.0..1050.0 -> roundHealthPercent(raw / 10.0)
+                        raw in 1500.0..10500.0 -> roundHealthPercent(raw / 100.0)
+                        else -> null
+                    }
+                    if (norm != null) genericSoh = norm
                 }
             }
 
@@ -456,15 +585,25 @@ object BmsDumpAndSysfsParser {
                 }
             }
 
-            if (fullMah == null && !line.contains("design", ignoreCase = true) && !line.contains("DESIGN")) {
+            if (fullMahFloat == null && !line.contains("design", ignoreCase = true) && !line.contains("DESIGN")) {
                 chargeFullRegex.find(line)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { raw ->
-                    fullMah = if (raw >= 1_000_000L) (raw / 1000L).toInt() else raw.toInt()
+                    val normF = when {
+                        raw in 1_000_000L..40_000_000L -> raw / 1000f
+                        raw in 1000L..35_000L -> raw.toFloat()
+                        else -> null
+                    }
+                    if (normF != null) fullMahFloat = normF
                 }
             }
 
-            if (designMah == null) {
+            if (designMahFloat == null) {
                 chargeDesignRegex.find(line)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { raw ->
-                    designMah = if (raw >= 1_000_000L) (raw / 1000L).toInt() else raw.toInt()
+                    val normF = when {
+                        raw in 1_000_000L..40_000_000L -> raw / 1000f
+                        raw in 1000L..35_000L -> raw.toFloat()
+                        else -> null
+                    }
+                    if (normF != null) designMahFloat = normF
                 }
             }
 
@@ -481,11 +620,19 @@ object BmsDumpAndSysfsParser {
             }
         }
 
-        val resolvedDesign = designMah ?: defaultRatedMah.takeIf { it > 1000 }
+        val isHwDesign = designMahFloat != null && designMahFloat!! > 1000f
+        val resolvedDesignFloat = designMahFloat ?: defaultRatedMah.takeIf { it > 1000 }?.toFloat()
+        val resolvedDesign = resolvedDesignFloat?.toInt()
+        val fullMah = fullMahFloat?.toInt()
+        val hwFccPct: Float? = if (fullMahFloat != null && resolvedDesignFloat != null && resolvedDesignFloat > 1000f) {
+            val pct = (fullMahFloat!!.toDouble() / resolvedDesignFloat.toDouble()) * 100.0
+            if (pct in 20.0..112.0) roundHealthPercent(pct) else null
+        } else null
+
         var detail = ""
-        val finalHealth = when {
+        val rawHealth = when {
             bsoh != null && asoc != null -> {
-                if (bsoh == 100f && asoc!! in 50f..99.4f) {
+                if (bsoh!! >= 99.95f && asoc!! in 50f..99.94f) {
                     detail = "Samsung BMS (mSavedBatteryAsoc)"
                     asoc
                 } else {
@@ -505,14 +652,30 @@ object BmsDumpAndSysfsParser {
                 detail = "System BMS State of Health"
                 genericSoh
             }
-            fullMah != null && resolvedDesign != null && resolvedDesign > 1000 -> {
-                val pct = (fullMah!!.toFloat() / resolvedDesign.toFloat()) * 100f
-                if (pct in 20f..112f) {
-                    detail = "BMS Full Charge Capacity ($fullMah mAh)"
-                    pct.coerceAtMost(100f)
-                } else null
+            hwFccPct != null -> {
+                detail = "BMS Full Charge Capacity (${String.format(Locale.US, "%.1f", fullMahFloat)} mAh)"
+                hwFccPct
             }
             else -> null
+        }
+
+        val fccInBand = rawHealth != null && hwFccPct != null &&
+            hwFccPct >= (rawHealth - 0.50f) &&
+            hwFccPct < (rawHealth + 1.00f) &&
+            (hwFccPct < 99.99f || rawHealth >= 99.95f)
+
+        val finalHealth = if (
+            rawHealth != null &&
+            hwFccPct != null &&
+            isHwDesign &&
+            abs(rawHealth - kotlin.math.round(rawHealth)) < 0.005f &&
+            fccInBand &&
+            !detail.startsWith("BMS Full Charge")
+        ) {
+            detail = "$detail + FCC (${String.format(Locale.US, "%.1f", fullMahFloat)} / ${resolvedDesign ?: defaultRatedMah} mAh)"
+            hwFccPct
+        } else {
+            rawHealth
         }
 
         val finalCycles = when {
@@ -523,9 +686,13 @@ object BmsDumpAndSysfsParser {
 
         return ParsedBmsMetrics(
             healthPercent = finalHealth,
+            hasExplicitDecimalHealth = finalHealth != null && abs(finalHealth - kotlin.math.round(finalHealth)) >= 0.005f,
             cycleCount = finalCycles,
             fullChargeMah = fullMah,
+            fullChargeMahFloat = fullMahFloat,
             designCapacityMah = resolvedDesign,
+            designCapacityMahFloat = resolvedDesignFloat,
+            isDesignCapacityHardware = isHwDesign,
             manufacturingDateEpochSec = mfgSec,
             firstUsageDateEpochSec = firstUseSec,
             manufacturingDateSource = if (mfgSec != null) "Hardware BMS / RF Cal" else "",
@@ -595,18 +762,49 @@ object BmsDumpAndSysfsParser {
     fun mergeMetrics(primary: ParsedBmsMetrics, secondary: ParsedBmsMetrics): ParsedBmsMetrics {
         val validPrimaryCycles = primary.cycleCount?.takeIf { isValidCycleValue(it) }
         val validSecondaryCycles = secondary.cycleCount?.takeIf { isValidCycleValue(it) }
+        val primaryHealth = primary.healthPercent
+        val secondaryHealth = secondary.healthPercent
+        val primaryIsCoarseInt = primaryHealth != null && abs(primaryHealth - kotlin.math.round(primaryHealth)) < 0.005f
+        val secondaryIsFiner = secondaryHealth != null && abs(secondaryHealth - kotlin.math.round(secondaryHealth)) >= 0.005f
+        val secondaryTrustworthy = secondary.isDesignCapacityHardware ||
+            secondary.sourceDetail.contains("BSOH", ignoreCase = true) ||
+            secondary.sourceDetail.contains("ASOC", ignoreCase = true) ||
+            secondary.sourceDetail.contains("SOH", ignoreCase = true) ||
+            secondary.sourceDetail.contains("FCC", ignoreCase = true)
+
+        val (mergedHealth, mergedDetail) = when {
+            primaryHealth != null && secondaryHealth != null &&
+                primaryHealth >= 99.95f && secondaryHealth in 50f..99.94f && secondaryTrustworthy ->
+                secondaryHealth to secondary.sourceDetail.ifBlank { primary.sourceDetail }
+            primaryHealth != null && secondaryHealth != null &&
+                primaryIsCoarseInt && secondaryIsFiner && secondaryTrustworthy &&
+                secondaryHealth >= (primaryHealth - 0.50f) &&
+                secondaryHealth < (primaryHealth + 1.00f) ->
+                secondaryHealth to secondary.sourceDetail.ifBlank { primary.sourceDetail }
+            primaryHealth != null ->
+                primaryHealth to primary.sourceDetail.ifBlank { secondary.sourceDetail }
+            else ->
+                secondaryHealth to secondary.sourceDetail.ifBlank { primary.sourceDetail }
+        }
+
         return ParsedBmsMetrics(
-            healthPercent = primary.healthPercent ?: secondary.healthPercent,
+            healthPercent = mergedHealth,
+            hasExplicitDecimalHealth = mergedHealth != null && abs(mergedHealth - kotlin.math.round(mergedHealth)) >= 0.005f,
             cycleCount = validPrimaryCycles ?: validSecondaryCycles,
             fullChargeMah = primary.fullChargeMah ?: secondary.fullChargeMah,
-            designCapacityMah = primary.designCapacityMah ?: secondary.designCapacityMah,
+            fullChargeMahFloat = primary.fullChargeMahFloat ?: secondary.fullChargeMahFloat,
+            designCapacityMah = if (primary.isDesignCapacityHardware) primary.designCapacityMah
+                else secondary.designCapacityMah ?: primary.designCapacityMah,
+            designCapacityMahFloat = if (primary.isDesignCapacityHardware) primary.designCapacityMahFloat
+                else secondary.designCapacityMahFloat ?: primary.designCapacityMahFloat,
+            isDesignCapacityHardware = primary.isDesignCapacityHardware || secondary.isDesignCapacityHardware,
             manufacturingDateEpochSec = primary.manufacturingDateEpochSec ?: secondary.manufacturingDateEpochSec,
             firstUsageDateEpochSec = primary.firstUsageDateEpochSec ?: secondary.firstUsageDateEpochSec,
             manufacturingDateSource = primary.manufacturingDateSource.ifBlank { secondary.manufacturingDateSource },
             firstUsageDateSource = primary.firstUsageDateSource.ifBlank { secondary.firstUsageDateSource },
             chargingPolicy = primary.chargingPolicy ?: secondary.chargingPolicy,
             usbProtocolHint = primary.usbProtocolHint ?: secondary.usbProtocolHint,
-            sourceDetail = primary.sourceDetail.ifBlank { secondary.sourceDetail },
+            sourceDetail = mergedDetail,
             shizukuUid = primary.shizukuUid ?: secondary.shizukuUid,
             diagnosticNote = primary.diagnosticNote.ifBlank { secondary.diagnosticNote }
         )

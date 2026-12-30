@@ -1,6 +1,19 @@
 package com.nahinzaman.pulsebattery.data
 
 import androidx.compose.runtime.Immutable
+import java.util.Locale
+import kotlin.math.roundToInt
+
+fun roundHealthPercent(value: Double): Float {
+    if (value.isNaN() || value.isInfinite()) return 100f
+    val clamped = value.coerceIn(1.0, 100.0)
+    return ((clamped * 100.0).roundToInt() / 100.0).toFloat()
+}
+
+fun formatBatteryHealthPercent(percent: Float): String {
+    val safe = percent.coerceIn(0f, 100f)
+    return String.format(Locale.US, "%.2f%%", safe)
+}
 
 enum class ThemeMode {
     SYSTEM,
@@ -115,9 +128,13 @@ data class DeviceSpec(
 
 data class ParsedBmsMetrics(
     val healthPercent: Float? = null,
+    val hasExplicitDecimalHealth: Boolean = false,
     val cycleCount: Float? = null,
     val fullChargeMah: Int? = null,
+    val fullChargeMahFloat: Float? = null,
     val designCapacityMah: Int? = null,
+    val designCapacityMahFloat: Float? = null,
+    val isDesignCapacityHardware: Boolean = false,
     val manufacturingDateEpochSec: Long? = null,
     val firstUsageDateEpochSec: Long? = null,
     val manufacturingDateSource: String = "",
@@ -142,9 +159,12 @@ data class BatterySnapshot(
     val currentMa: Float = 0f,
     val temperatureCelsius: Float = 0f,
     val healthPercent: Float = 100f,
+    val healthCalibrationProgress: Int = 100,
+    val healthCalibrationLabel: String = "Accuracy Calibrated",
     val healthStatusText: String = "Excellent",
     val healthSource: HealthDataSource = HealthDataSource.LIVE_FUEL_GAUGE,
     val healthSourceDetail: String = "",
+    val rawBmsHealthEvidence: String = "",
     val cycleCount: Float = 0f,
     val isCycleExactHardware: Boolean = false,
     val cycleSourceLabel: String = "Checking BMS...",

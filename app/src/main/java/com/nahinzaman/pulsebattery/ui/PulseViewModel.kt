@@ -16,6 +16,7 @@ import com.nahinzaman.pulsebattery.data.CurrentUnitMode
 import com.nahinzaman.pulsebattery.data.ShizukuHardwareBridge
 import com.nahinzaman.pulsebattery.data.ShizukuStatus
 import com.nahinzaman.pulsebattery.data.ThemeMode
+import com.nahinzaman.pulsebattery.data.formatBatteryHealthPercent
 import com.nahinzaman.pulsebattery.fps.AnalysisDisplayFormat
 import com.nahinzaman.pulsebattery.fps.FpsMeterUiState
 import com.nahinzaman.pulsebattery.fps.GameAnalysisStore
@@ -340,7 +341,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             val granted = repository.requestRootAndScan()
             _isScanningBms.value = false
             val snap = snapshot.value
-            val h = String.format(Locale.US, "%.1f%%", snap.healthPercent)
+            val h = formatBatteryHealthPercent(snap.healthPercent)
             val c = formatCycleText(snap.cycleCount)
             if (granted) {
                 postBanner("Root BMS synced! Health: $h • Cycles: $c")
@@ -357,7 +358,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             _isScanningBms.value = false
             if (showFeedback) {
                 val snap = snapshot.value
-                val h = String.format(Locale.US, "%.1f%%", snap.healthPercent)
+                val h = formatBatteryHealthPercent(snap.healthPercent)
                 val c = formatCycleText(snap.cycleCount)
                 if (snap.healthSource.isDirectBmsVerified || snap.isCycleExactHardware) {
                     postBanner("Battery Health: $h (${snap.healthSource.label}) • Cycles: $c")
@@ -374,7 +375,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             val result = repository.importSamsungSysDumpOrBugreport(uri)
             _isScanningBms.value = false
             result.onSuccess { parsed ->
-                val h = parsed.healthPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—"
+                val h = parsed.healthPercent?.let { formatBatteryHealthPercent(it) } ?: "—"
                 val c = parsed.cycleCount?.let { formatCycleText(it) } ?: "—"
                 postBanner("Verified BMS log imported! Health: $h • Cycles: $c")
             }.onFailure { err ->

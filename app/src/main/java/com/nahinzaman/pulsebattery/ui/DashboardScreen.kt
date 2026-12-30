@@ -74,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,6 +91,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nahinzaman.pulsebattery.data.BatterySnapshot
 import com.nahinzaman.pulsebattery.data.ChargerVerdict
+import com.nahinzaman.pulsebattery.data.DeviceCheckEngine
+import com.nahinzaman.pulsebattery.data.DeviceCheckReport
+import com.nahinzaman.pulsebattery.data.LiveImeiApiClient
+import com.nahinzaman.pulsebattery.data.LiveImeiApiConfig
+import com.nahinzaman.pulsebattery.data.SavedDeviceCheckRecord
+import com.nahinzaman.pulsebattery.data.formatBatteryHealthPercent
+import java.util.UUID
 import com.nahinzaman.pulsebattery.fps.AnalysisDisplayFormat
 import com.nahinzaman.pulsebattery.fps.FpsMeterUiState
 import com.nahinzaman.pulsebattery.fps.GameAnalysisStore
@@ -127,6 +135,11 @@ fun DashboardScreen(viewModel: PulseViewModel) {
     var showGamePickerSheet by remember { mutableStateOf(false) }
     var showNotifSettingsHint by remember { mutableStateOf(false) }
     var showOverlayPermissionHint by remember { mutableStateOf(false) }
+    var saveOfficialReport by remember { mutableStateOf<DeviceCheckReport?>(null) }
+    var saveOfficialCallback by remember { mutableStateOf<((String, String, Int) -> Unit)?>(null) }
+    var apiSettingsConfig by remember { mutableStateOf<LiveImeiApiConfig?>(null) }
+    var apiSettingsCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var savedDeviceChecksRevision by remember { mutableIntStateOf(0) }
 
     val sysDumpPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -163,6 +176,7 @@ fun DashboardScreen(viewModel: PulseViewModel) {
         PulseNavTab.CHARGING -> "${snapshot.deviceDisplayName} • Wattage & Charger Safety"
         PulseNavTab.OPTIMIZE -> "${snapshot.deviceDisplayName} • Optimizer & Drain"
         PulseNavTab.FPS -> "${snapshot.deviceDisplayName} • FPS & Performance Studio"
+        PulseNavTab.CHECK -> "${snapshot.deviceDisplayName} • Check Device & Warranty"
     }
 
     Box(
@@ -411,6 +425,27 @@ fun DashboardScreen(viewModel: PulseViewModel) {
                                 DeveloperSignatureFooter(snapshot = snapshot)
                             }
                         }
+
+                        PulseNavTab.CHECK -> {
+                            item(key = "check_device_main") {
+                                CheckDeviceTabContent(
+                                    snapshot = snapshot,
+                                    savedRecordsRevision = savedDeviceChecksRevision,
+                                    onPostBanner = viewModel::postBanner,
+                                    onOpenSaveOfficialSheet = { targetReport, onSaved ->
+                                        saveOfficialReport = targetReport
+                                        saveOfficialCallback = onSaved
+                                    },
+                                    onOpenApiSettingsSheet = { cfg, onSaved ->
+                                        apiSettingsConfig = cfg
+                                        apiSettingsCallback = onSaved
+                                    }
+                                )
+                            }
+                            item(key = "check_footer") {
+                                DeveloperSignatureFooter(snapshot = snapshot)
+                            }
+                        }
                     }
                 }
             }
@@ -434,8 +469,8 @@ fun DashboardScreen(viewModel: PulseViewModel) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
-                    start = 18.dp,
-                    end = 18.dp,
+                    start = 12.dp,
+                    end = 12.dp,
                     bottom = navPadding + 10.dp
                 )
         )
@@ -537,6 +572,75 @@ fun DashboardScreen(viewModel: PulseViewModel) {
                 }
             )
         }
+
+        val pendingSaveReport = saveOfficialReport
+        LiquidPopupDialog(
+            visible = pendingSaveReport != null,
+            onDismiss = { saveOfficialReport = null }
+        ) {
+            if (pendingSaveReport != null) {
+                SaveOfficialDeviceSheet(
+                    report = pendingSaveReport,
+                    onSave = { imei, serial, model, color, region, actMs, expMs, months ->
+                        if (pendingSaveReport.isThisDevice) {
+                            DeviceCheckEngine.saveThisDeviceOfficialDetails(
+                                context = context,
+                                imei = imei,
+                                serial = serial,
+                                color = color,
+                                region = region,
+                                activationEpochMs = actMs,
+                                expiryEpochMs = expMs,
+                                warrantyMonths = months
+                            )
+                        } else {
+                            val rec = SavedDeviceCheckRecord(
+                                id = UUID.randomUUID().toString(),
+                                imei = imei,
+                                serial = serial,
+                                brand = pendingSaveReport.brand,
+                                model = model,
+                                color = color,
+                                region = region,
+                                activationDateEpochMs = actMs,
+                                warrantyExpiryEpochMs = expMs,
+                                manufactureDateText = if (pendingSaveReport.manufactureDateText != "Check Official Portal") {
+                                    pendingSaveReport.manufactureDateText
+                                } else "",
+                                warrantyMonths = months,
+                                updatedAtMs = System.currentTimeMillis()
+                            )
+                            DeviceCheckEngine.upsertSavedRecord(context, rec)
+                        }
+                        savedDeviceChecksRevision++
+                        saveOfficialCallback?.invoke(imei, serial, months)
+                        saveOfficialReport = null
+                        saveOfficialCallback = null
+                        viewModel.postBanner("Saved official warranty & device details.")
+                    }
+                )
+            }
+        }
+
+        val pendingApiConfig = apiSettingsConfig
+        LiquidPopupDialog(
+            visible = pendingApiConfig != null,
+            onDismiss = { apiSettingsConfig = null }
+        ) {
+            if (pendingApiConfig != null) {
+                LiveImeiApiSettingsSheet(
+                    currentConfig = pendingApiConfig,
+                    onSave = { newCfg ->
+                        LiveImeiApiClient.saveConfig(context, newCfg)
+                        savedDeviceChecksRevision++
+                        apiSettingsCallback?.invoke()
+                        apiSettingsConfig = null
+                        apiSettingsCallback = null
+                        viewModel.postBanner("Live API settings saved (${newCfg.provider.displayName}).")
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -581,11 +685,7 @@ private fun HeroHealthAndCyclesCard(
     onRefreshScan: () -> Unit
 ) {
     val palette = LocalPulsePalette.current
-    val healthPctText = if (snapshot.healthPercent >= 99.95f || (snapshot.healthPercent % 1f == 0f)) {
-        "${snapshot.healthPercent.toInt()}%"
-    } else {
-        String.format(Locale.US, "%.1f%%", snapshot.healthPercent)
-    }
+    val healthPctText = formatBatteryHealthPercent(snapshot.healthPercent)
 
     val healthTileColor = when {
         snapshot.healthPercent >= 90f -> palette.accentEmerald
@@ -686,16 +786,30 @@ private fun HeroHealthAndCyclesCard(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+
+        HealthCalibrationProgressBar(
+            progressPercent = snapshot.healthCalibrationProgress,
+            label = if (isScanning) "Scanning hardware BMS sensors..." else snapshot.healthCalibrationLabel,
+            isScanning = isScanning
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val isFullyCalibrated = snapshot.healthCalibrationProgress >= 100
+            val healthTileSub = when {
+                isFullyCalibrated -> "${snapshot.healthStatusText} • Accurate"
+                isDirectVerified -> "${snapshot.healthStatusText} • Calibrating"
+                else -> "${snapshot.healthStatusText} • Live"
+            }
             MetricMiniTile(
                 label = "BATTERY HEALTH",
                 value = healthPctText,
-                subValue = if (isDirectVerified) "${snapshot.healthStatusText} • Verified" else "${snapshot.healthStatusText} • Tap for exact",
+                subValue = healthTileSub,
                 accent = healthTileColor,
                 modifier = Modifier
                     .weight(1f)
